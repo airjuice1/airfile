@@ -495,6 +495,11 @@ struct ProfilesView: View {
             if let problem = error ?? model.error { Text(problem).foregroundStyle(.red).textSelection(.enabled) }
             HStack {
                 Button("Закрыть") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Забыть ключ сервера") {
+                    if model.forgetHostKey(draft) { error = nil }
+                }
+                .disabled(!ready || !model.canForgetHostKey(draft))
+                .help("Удалить доверие к ключу для указанного хоста и порта. Активное подключение сначала нужно отключить.")
                 Spacer()
                 if model.connecting { ProgressView().controlSize(.small) }
                 Button("Сохранить") { save(connect: false) }.disabled(!ready || model.connecting)

@@ -244,6 +244,7 @@ import OSLog
     @ObservationIgnored private var monitor: Task<Void, Never>?
     @ObservationIgnored private var recoveryTask: Task<Void, Never>?
     private var attempt = UUID()
+    private var hostKeyRevision = 0
     var connected: Profile?
     private(set) var interrupted: Profile?
     var profiles: [Profile] = (try? JSONDecoder().decode([Profile].self, from: UserDefaults.standard.data(forKey: "profiles") ?? Data())) ?? []
@@ -337,6 +338,27 @@ import OSLog
         "hostkey.\(profile.host.lowercased()):\(UInt16(profile.port) ?? 22)"
     }
 
+    func canForgetHostKey(_ profile: Profile) -> Bool {
+        _ = hostKeyRevision
+        guard !connecting, !profile.host.isEmpty, let port = UInt16(profile.port), port > 0 else { return false }
+        let endpoint = hostKeyEndpoint(profile)
+        return connected.map(hostKeyEndpoint) != endpoint
+            && UserDefaults.standard.string(forKey: endpoint) != nil
+    }
+
+    @discardableResult func forgetHostKey(_ profile: Profile) -> Bool {
+        guard canForgetHostKey(profile) else { return false }
+        let endpoint = hostKeyEndpoint(profile)
+        let saved = UserDefaults.standard.string(forKey: endpoint)
+        let address = "\(profile.host):\(UInt16(profile.port) ?? 22)"
+        guard confirm("Забыть ключ сервера?", "\(address)\nПри следующем подключении сверьте отпечаток с администратором, прежде чем доверять ключу.", "Забыть ключ сервера"),
+              canForgetHostKey(profile), UserDefaults.standard.string(forKey: endpoint) == saved else { return false }
+        UserDefaults.standard.removeObject(forKey: endpoint)
+        hostKeyRevision += 1
+        error = nil
+        return true
+    }
+
     private func open(_ profile: Profile, token: UUID, allowNewHost: Bool,
                       reviewChangedKey: Bool) async throws -> RemoteFileService {
         let timeout = max(1, min(120, UserDefaults.standard.object(forKey: "timeout") as? Int ?? 20))
@@ -423,7 +445,7 @@ import OSLog
         var delay = 1
         while !Task.isCancelled, token == attempt {
             do {
-                let provider = try await open(profile, token: token, allowNewHost: false, reviewChangedKey: reviewChangedKey)
+                let provider = try await open(profile, token: token, allowNewHost: reviewChangedKey, reviewChangedKey: reviewChangedKey)
                 try await provider.session.verifyConnection()
                 try checkAttempt(token)
                 recoveryTask = nil
@@ -440,6 +462,10 @@ import OSLog
                 await remote.navigate(remote.path, record: false)
                 return
             } catch is CancellationError {
+                if token == attempt {
+                    recoveryTask = nil
+                    connecting = false
+                }
                 return
             } catch {
                 guard !Task.isCancelled, token == attempt else { return }

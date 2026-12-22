@@ -25,6 +25,36 @@ import OSLog
     return field.stringValue
 }
 
+@MainActor private func askForVerifiedFingerprint(host: String, old: String, received: String) -> String? {
+    let alert = NSAlert()
+    alert.alertStyle = .warning
+    alert.messageText = "Ключ SSH-сервера изменился"
+    alert.informativeText = "\(host)\nПолучите SHA-256 отпечаток через консоль провайдера или у администратора. Введите полученный таким способом отпечаток."
+    let savedLabel = NSTextField(labelWithString: "Сохранённый: \(old)")
+    let receivedLabel = NSTextField(labelWithString: "Полученный: \(received)")
+    for label in [savedLabel, receivedLabel] {
+        label.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        label.isSelectable = true
+    }
+    let field = NSTextField()
+    field.placeholderString = "Проверенный отпечаток SHA256:…"
+    field.setAccessibilityLabel("Проверенный SHA-256 отпечаток сервера")
+    let stack = NSStackView(views: [savedLabel, receivedLabel, field])
+    stack.orientation = .vertical
+    stack.alignment = .leading
+    stack.spacing = 8
+    field.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+    stack.frame = NSRect(x: 0, y: 0, width: 480, height: 78)
+    alert.accessoryView = stack
+    alert.window.initialFirstResponder = field
+    let replace = alert.addButton(withTitle: "Заменить ключ")
+    replace.keyEquivalent = ""
+    let cancel = alert.addButton(withTitle: "Отмена")
+    cancel.keyEquivalent = "\u{1b}"
+    guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+    return field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
 @MainActor @Observable final class FilePanelViewModel {
     var provider: (any FileSystemProvider)?
     var path: String
@@ -277,7 +307,7 @@ import OSLog
     }
     func connect(_ profile: Profile) async {
         if interrupted?.id == profile.id {
-            retryConnection()
+            retryConnection(reviewChangedKey: true)
             return
         }
         disconnect()
@@ -285,7 +315,7 @@ import OSLog
         connecting = true
         defer { if token == attempt { connecting = false } }
         do {
-            let provider = try await open(profile, token: token, allowNewHost: true)
+            let provider = try await open(profile, token: token, allowNewHost: true, reviewChangedKey: true)
             guard token == attempt else { return }
             let path = profile.remote.isEmpty ? "." : profile.remote
             remote.reset(provider, path: path)
@@ -303,13 +333,33 @@ import OSLog
         }
     }
 
-    private func open(_ profile: Profile, token: UUID, allowNewHost: Bool) async throws -> RemoteFileService {
+    private func hostKeyEndpoint(_ profile: Profile) -> String {
+        "hostkey.\(profile.host.lowercased()):\(UInt16(profile.port) ?? 22)"
+    }
+
+    private func open(_ profile: Profile, token: UUID, allowNewHost: Bool,
+                      reviewChangedKey: Bool) async throws -> RemoteFileService {
         let timeout = max(1, min(120, UserDefaults.standard.object(forKey: "timeout") as? Int ?? 20))
         let session = try await SSHSession.connect(profile, timeout: timeout)
         try checkAttempt(token)
-        let endpoint = "hostkey.\(profile.host.lowercased()):\(UInt16(profile.port) ?? 22)"
+        let endpoint = hostKeyEndpoint(profile)
         if let known = UserDefaults.standard.string(forKey: endpoint) {
-            guard known == session.fingerprint else { throw AirError("Ключ сервера изменился. Подключение заблокировано.") }
+            if known != session.fingerprint {
+                guard reviewChangedKey else {
+                    throw AirError("Ключ сервера изменился. Запустите переподключение вручную, чтобы сверить отпечатки.")
+                }
+                let address = "\(profile.host):\(UInt16(profile.port) ?? 22)"
+                let verified = askForVerifiedFingerprint(host: address, old: known, received: session.fingerprint)
+                try checkAttempt(token)
+                guard let verified else { throw AirError("Ключ сервера не подтверждён. Подключение заблокировано.") }
+                guard verified == session.fingerprint else {
+                    throw AirError("Введённый SHA-256 отпечаток не совпадает с ключом сервера. Подключение заблокировано.")
+                }
+                guard UserDefaults.standard.string(forKey: endpoint) == known else {
+                    throw AirError("Сохранённый отпечаток изменился. Начните подключение заново.")
+                }
+                UserDefaults.standard.set(session.fingerprint, forKey: endpoint)
+            }
         } else {
             guard allowNewHost else { throw AirError("Отпечаток сервера отсутствует. Переподключение заблокировано.") }
             guard confirm("Подтвердить ключ сервера?", "\(profile.host)\n\(session.fingerprint)\nСверьте отпечаток с администратором сервера.", "Доверять") else {
@@ -359,21 +409,21 @@ import OSLog
         retryConnection()
     }
 
-    func retryConnection() {
+    func retryConnection(reviewChangedKey: Bool = false) {
         guard let profile = interrupted, recoveryTask == nil else { return }
         let token = attempt
         connecting = true
         error = nil
         recoveryTask = Task { [weak self] in
-            await self?.recover(profile, token: token)
+            await self?.recover(profile, token: token, reviewChangedKey: reviewChangedKey)
         }
     }
 
-    private func recover(_ profile: Profile, token: UUID) async {
+    private func recover(_ profile: Profile, token: UUID, reviewChangedKey: Bool) async {
         var delay = 1
         while !Task.isCancelled, token == attempt {
             do {
-                let provider = try await open(profile, token: token, allowNewHost: false)
+                let provider = try await open(profile, token: token, allowNewHost: false, reviewChangedKey: reviewChangedKey)
                 try await provider.session.verifyConnection()
                 try checkAttempt(token)
                 recoveryTask = nil
@@ -410,13 +460,13 @@ import OSLog
         let destination = source.remote ? local : remote
         guard let a = source.provider, let b = destination.provider, let profile = connected,
               let browserRemote = remote.provider as? RemoteFileService else { return }
-        let fingerprint = browserRemote.session.fingerprint
+        let endpoint = hostKeyEndpoint(profile)
         let server = TransferServer(profile: profile, remote: browserRemote)
         let timeout = max(1, min(120, UserDefaults.standard.object(forKey: "timeout") as? Int ?? 20))
         let vault = keychain
         let openRemote: @Sendable () async throws -> RemoteFileService = {
             let session = try await SSHSession.connect(profile, timeout: timeout)
-            guard session.fingerprint == fingerprint else {
+            guard session.fingerprint == UserDefaults.standard.string(forKey: endpoint) else {
                 throw AirError("Ключ сервера изменился. Передача заблокирована.")
             }
             let secret = try await vault.run { try KeychainService.read(profile.id) }

@@ -113,7 +113,7 @@ struct BrowserView: View {
             ToolbarItemGroup {
                 Button("Подключения", systemImage: "server.rack") { model.manager = true }
                 if model.interrupted != nil, !model.connecting {
-                    Button("Переподключить", systemImage: "arrow.clockwise") { model.retryConnection() }
+                    Button("Переподключить", systemImage: "arrow.clockwise") { model.retryConnection(reviewChangedKey: true) }
                 }
                 if model.connected != nil || model.connecting || model.interrupted != nil {
                     Button("Отключить", systemImage: "power") { model.disconnect() }

@@ -13,6 +13,10 @@
 #include <time.h>
 #include <pthread.h>
 
+int air_ppk_start(const char *, const char *, void **, const unsigned char **, size_t *, void **);
+int air_ppk_auth(LIBSSH2_SESSION *, const char *, const unsigned char *, size_t, void *);
+void air_ppk_end(void *, void *);
+
 struct AirSSH {
     int fd, timeout, timed_out;
     LIBSSH2_SESSION *session;
@@ -113,7 +117,15 @@ AirSSH *air_connect(const char *host, unsigned port, int timeout, unsigned char 
 
 int air_auth(AirSSH *s, const char *user, const char *password, const char *key, const char *phrase) {
     int rc;
-    if (*key) {
+    if (!strncmp(key, "PuTTY-User-Key-File-", sizeof("PuTTY-User-Key-File-") - 1)) {
+        void *private_key, *public_buffer;
+        const unsigned char *public_key;
+        size_t public_size;
+        rc = air_ppk_start(key, phrase, &private_key, &public_key, &public_size, &public_buffer);
+        if (rc) return rc;
+        RUN(rc, air_ppk_auth(s->session, user, public_key, public_size, private_key));
+        air_ppk_end(private_key, public_buffer);
+    } else if (*key) {
         RUN(rc, libssh2_userauth_publickey_frommemory(s->session, user, strlen(user), NULL, 0,
                                                      key, strlen(key), phrase));
     } else {

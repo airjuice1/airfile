@@ -527,6 +527,7 @@ struct ProfilesView: View {
                 let length = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
                 guard length <= 1024 * 1024 else { throw AirError("Файл ключа слишком большой") }
                 secret.key = try String(contentsOf: url, encoding: .utf8)
+                error = nil
             } catch { self.error = error.localizedDescription }
         }
     }

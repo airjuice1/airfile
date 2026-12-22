@@ -1,6 +1,11 @@
 #include <stdint.h>
 #include <stddef.h>
 typedef struct AirSSH AirSSH;
+enum {
+    AIR_PPK_INVALID = -10001,
+    AIR_PPK_PASSPHRASE = -10002,
+    AIR_PPK_ALGORITHM = -10003,
+};
 typedef struct {
     uint64_t size;
     unsigned long mode, modified;

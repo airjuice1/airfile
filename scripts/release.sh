@@ -15,7 +15,7 @@ if [[ -d "$developer_dir/SDKs" && ! -d "$developer_dir/Platforms" ]]; then
     xcrun --sdk macosx swiftc -target "$target" -sdk "$sdk" -swift-version 6 \
         -O -whole-module-optimization -parse-as-library -module-name AirFile \
         -I Sources/CAir/include Sources/AirFile/*.swift "$output/CAir.o" \
-        "$PWD/.deps/lib/libssh2.a" "$PWD/.deps/lib/libcrypto.a" -lz -o "$bin"
+        "$PWD/.deps/lib/libssh2.a" "$PWD/.deps/lib/libairfileppk.a" "$PWD/.deps/lib/libcrypto.a" -lz -o "$bin"
 else
     swift build -c release --arch arm64
     bin="$(swift build -c release --arch arm64 --show-bin-path)/AirFile"

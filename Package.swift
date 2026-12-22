@@ -7,7 +7,7 @@ let package = Package(
     platforms: [.macOS("27.3")],
     products: [.executable(name: "AirFile", targets: ["AirFile"])],
     targets: [
-        .target(name: "CAir", linkerSettings: [.unsafeFlags(["-L" + libraries, "-lssh2", "-lcrypto", "-lz"])]),
+        .target(name: "CAir", linkerSettings: [.unsafeFlags(["-L" + libraries, "-lssh2", "-lairfileppk", "-lcrypto", "-lz"])]),
         .executableTarget(name: "AirFile", dependencies: ["CAir"], exclude: ["Localizable.xcstrings"])
     ]
 )

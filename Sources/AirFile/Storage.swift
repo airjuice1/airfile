@@ -27,6 +27,7 @@ struct Secrets: Codable, Sendable {
     var password = ""
     var key = ""
     var phrase = ""
+
 }
 
 enum KeychainService {
@@ -228,7 +229,13 @@ final class SSHSession: @unchecked Sendable {
     }
     func authenticate(_ user: String, _ secret: Secrets) async throws {
         try await worker.run {
-            try Self.check(air_auth(self.pointer, user, secret.password, secret.key, secret.phrase))
+            let status = air_auth(self.pointer, user, secret.password, secret.key, secret.phrase)
+            switch Int(status) {
+            case Int(AIR_PPK_INVALID): throw AirError("Не удалось прочитать ключ PuTTY. Поддерживаются PPK версий 2 и 3.")
+            case Int(AIR_PPK_PASSPHRASE): throw AirError("Проверьте парольную фразу ключа PuTTY.")
+            case Int(AIR_PPK_ALGORITHM): throw AirError("Для ключей PuTTY поддерживаются RSA с SHA-2, ECDSA и Ed25519.")
+            default: try Self.check(status)
+            }
         }
     }
     static func check(_ code: Int32, message: String = "Ошибка SSH/SFTP") throws {

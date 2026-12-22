@@ -16,3 +16,4 @@ if [[ ! -f lib/libssh2.a ]]; then
  tar -xf libssh2-1.11.1.tar.gz
  (cd libssh2-1.11.1 && ./configure --prefix="$root" --disable-shared --with-crypto=openssl --with-libssl-prefix="$root" && make -j8 && make install)
 fi
+"$root/../scripts/ppk-deps.sh"

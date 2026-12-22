@@ -24,6 +24,7 @@ app=dist/AirFile.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 install -m 755 "$bin" "$app/Contents/MacOS/AirFile"
 install -m 644 App/Info.plist "$app/Contents/Info.plist"
+install -m 644 App/AirFile.icns "$app/Contents/Resources/AirFile.icns"
 mkdir -p "$app/Contents/Resources/ru.lproj" "$app/Contents/Resources/Licenses"
 install -m 644 App/Licenses/*.txt "$app/Contents/Resources/Licenses/"
 ruby -rjson -e 'JSON.parse(File.read(ARGV.fetch(0))).fetch("strings").each_key { |key| puts "#{key.to_json} = #{key.to_json};" }' \

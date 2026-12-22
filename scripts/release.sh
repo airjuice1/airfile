@@ -30,3 +30,5 @@ install -m 644 App/Licenses/*.txt "$app/Contents/Resources/Licenses/"
 ruby -rjson -e 'JSON.parse(File.read(ARGV.fetch(0))).fetch("strings").each_key { |key| puts "#{key.to_json} = #{key.to_json};" }' \
     Sources/AirFile/Localizable.xcstrings > "$app/Contents/Resources/ru.lproj/Localizable.strings"
 codesign --force --sign - "$app"
+# Finder uses the package timestamp when refreshing its cached icon.
+touch "$app"

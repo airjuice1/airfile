@@ -1,0 +1,267 @@
+{
+  "sourceLanguage": "ru",
+  "strings": {
+    "Введите права от 0000 до 7777": {
+      "extractionState": "manual"
+    },
+    "Вперёд": {
+      "extractionState": "manual"
+    },
+    "Выбрать SSH-ключ…": {
+      "extractionState": "manual"
+    },
+    "Готово": {
+      "extractionState": "manual"
+    },
+    "Для всех конфликтов": {
+      "extractionState": "manual"
+    },
+    "Добавить": {
+      "extractionState": "manual"
+    },
+    "Доверять": {
+      "extractionState": "manual"
+    },
+    "Закрыть": {
+      "extractionState": "manual"
+    },
+    "Заменить": {
+      "extractionState": "manual"
+    },
+    "Заменить SSH-ключ…": {
+      "extractionState": "manual"
+    },
+    "Изменено": {
+      "extractionState": "manual"
+    },
+    "Имя": {
+      "extractionState": "manual"
+    },
+    "Имя папки": {
+      "extractionState": "manual"
+    },
+    "Имя файла": {
+      "extractionState": "manual"
+    },
+    "Ключ сервера изменился. Передача заблокирована.": {
+      "extractionState": "manual"
+    },
+    "Ключ сервера изменился. Подключение заблокировано.": {
+      "extractionState": "manual"
+    },
+    "Локальная папка": {
+      "extractionState": "manual"
+    },
+    "Локально": {
+      "extractionState": "manual"
+    },
+    "На уровень выше": {
+      "extractionState": "manual"
+    },
+    "Назад": {
+      "extractionState": "manual"
+    },
+    "Название": {
+      "extractionState": "manual"
+    },
+    "Не удалось установить SSH-соединение": {
+      "extractionState": "manual"
+    },
+    "Недопустимое имя файла": {
+      "extractionState": "manual"
+    },
+    "Новая папка": {
+      "extractionState": "manual"
+    },
+    "Новое имя": {
+      "extractionState": "manual"
+    },
+    "Обновить": {
+      "extractionState": "manual"
+    },
+    "Объект уже существует": {
+      "extractionState": "manual"
+    },
+    "Ожидался обычный файл": {
+      "extractionState": "manual"
+    },
+    "Ожидание": {
+      "extractionState": "manual"
+    },
+    "Операция недоступна на сервере": {
+      "extractionState": "manual"
+    },
+    "Отключить": {
+      "extractionState": "manual"
+    },
+    "Открыть": {
+      "extractionState": "manual"
+    },
+    "Открыть папку": {
+      "extractionState": "manual"
+    },
+    "Отмена": {
+      "extractionState": "manual"
+    },
+    "Отменено": {
+      "extractionState": "manual"
+    },
+    "Отменить": {
+      "extractionState": "manual"
+    },
+    "Отменить все": {
+      "extractionState": "manual"
+    },
+    "Очистить": {
+      "extractionState": "manual"
+    },
+    "Ошибка передачи": {
+      "extractionState": "manual"
+    },
+    "Папка": {
+      "extractionState": "manual"
+    },
+    "Пароль": {
+      "extractionState": "manual"
+    },
+    "Парольная фраза": {
+      "extractionState": "manual"
+    },
+    "Передать": {
+      "extractionState": "manual"
+    },
+    "Передача": {
+      "extractionState": "manual"
+    },
+    "Передача завершена": {
+      "extractionState": "manual"
+    },
+    "Передачи": {
+      "extractionState": "manual"
+    },
+    "Переименовать": {
+      "extractionState": "manual"
+    },
+    "Переместить в корзину": {
+      "extractionState": "manual"
+    },
+    "Повторить": {
+      "extractionState": "manual"
+    },
+    "Подключение…": {
+      "extractionState": "manual"
+    },
+    "Подключения": {
+      "extractionState": "manual"
+    },
+    "Подключить": {
+      "extractionState": "manual"
+    },
+    "Подтвердить ключ сервера?": {
+      "extractionState": "manual"
+    },
+    "Показывать скрытые файлы": {
+      "extractionState": "manual"
+    },
+    "Пользователь": {
+      "extractionState": "manual"
+    },
+    "Порт": {
+      "extractionState": "manual"
+    },
+    "Права": {
+      "extractionState": "manual"
+    },
+    "Права доступа (восьмеричные)": {
+      "extractionState": "manual"
+    },
+    "Права доступа…": {
+      "extractionState": "manual"
+    },
+    "Пропустить": {
+      "extractionState": "manual"
+    },
+    "Путь": {
+      "extractionState": "manual"
+    },
+    "Размер": {
+      "extractionState": "manual"
+    },
+    "Сервер": {
+      "extractionState": "manual"
+    },
+    "Сервер вернул недопустимое имя файла": {
+      "extractionState": "manual"
+    },
+    "Сервер не подключён": {
+      "extractionState": "manual"
+    },
+    "Скопировать путь": {
+      "extractionState": "manual"
+    },
+    "Скрытые файлы": {
+      "extractionState": "manual"
+    },
+    "Создать папку": {
+      "extractionState": "manual"
+    },
+    "Создать пустой файл": {
+      "extractionState": "manual"
+    },
+    "Сохранить": {
+      "extractionState": "manual"
+    },
+    "Сохранить оба": {
+      "extractionState": "manual"
+    },
+    "Ссылка": {
+      "extractionState": "manual"
+    },
+    "Тип": {
+      "extractionState": "manual"
+    },
+    "Убрать ключ": {
+      "extractionState": "manual"
+    },
+    "Уведомления о передачах": {
+      "extractionState": "manual"
+    },
+    "Удалить": {
+      "extractionState": "manual"
+    },
+    "Удалить безвозвратно?": {
+      "extractionState": "manual"
+    },
+    "Удалить безвозвратно…": {
+      "extractionState": "manual"
+    },
+    "Удалить подключение?": {
+      "extractionState": "manual"
+    },
+    "Удалить…": {
+      "extractionState": "manual"
+    },
+    "Удалённая папка": {
+      "extractionState": "manual"
+    },
+    "Укажите хост, пользователя и порт от 1 до 65535": {
+      "extractionState": "manual"
+    },
+    "Файл": {
+      "extractionState": "manual"
+    },
+    "Файл закрыт": {
+      "extractionState": "manual"
+    },
+    "Файл ключа слишком большой": {
+      "extractionState": "manual"
+    },
+    "Файлы": {
+      "extractionState": "manual"
+    },
+    "Хост": {
+      "extractionState": "manual"
+    }
+  },
+  "version": "1.0"
+}

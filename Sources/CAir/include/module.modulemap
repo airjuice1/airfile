@@ -1,0 +1,4 @@
+module CAir {
+    header "CAir.h"
+    export *
+}

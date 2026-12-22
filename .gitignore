@@ -1,0 +1,5 @@
+.build/
+.deps/
+dist/
+.DS_Store
+xcuserdata/

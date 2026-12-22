@@ -1,0 +1,39 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1;
+ classes = {};
+ objectVersion = 60;
+ objects = {
+  FFFFFFFFFFFFFFFFFFFFFF01 = { isa = PBXFileReference; lastKnownFileType = folder; path = App/Licenses; sourceTree = "<group>"; };
+  FFFFFFFFFFFFFFFFFFFFFF02 = { isa = PBXBuildFile; fileRef = FFFFFFFFFFFFFFFFFFFFFF01; };
+  000000000000000000000001 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/AirFile/AirFileApp.swift; sourceTree = "<group>"; };
+  000000000000000000000002 = { isa = PBXBuildFile; fileRef = 000000000000000000000001; };
+  000000000000000000000003 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/AirFile/Storage.swift; sourceTree = "<group>"; };
+  000000000000000000000004 = { isa = PBXBuildFile; fileRef = 000000000000000000000003; };
+  000000000000000000000005 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/AirFile/Models.swift; sourceTree = "<group>"; };
+  000000000000000000000006 = { isa = PBXBuildFile; fileRef = 000000000000000000000005; };
+  000000000000000000000007 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/AirFile/Transfer.swift; sourceTree = "<group>"; };
+  000000000000000000000008 = { isa = PBXBuildFile; fileRef = 000000000000000000000007; };
+  000000000000000000000009 = { isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = Sources/CAir/CAir.c; sourceTree = "<group>"; };
+  00000000000000000000000A = { isa = PBXBuildFile; fileRef = 000000000000000000000009; };
+  00000000000000000000000B = { isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Sources/CAir/include/CAir.h; sourceTree = "<group>"; };
+  00000000000000000000000C = { isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Sources/AirFile/Localizable.xcstrings; sourceTree = "<group>"; };
+  00000000000000000000000D = { isa = PBXBuildFile; fileRef = 00000000000000000000000C; };
+  00000000000000000000000E = { isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = App/Info.plist; sourceTree = "<group>"; };
+  00000000000000000000000F = { isa = PBXFileReference; explicitFileType = wrapper.application; path = AirFile.app; sourceTree = BUILT_PRODUCTS_DIR; };
+  000000000000000000000010 = { isa = PBXGroup; children = (00000000000000000000000F,); name = Products; sourceTree = "<group>"; };
+  000000000000000000000011 = { isa = PBXGroup; children = (000000000000000000000001,000000000000000000000003,000000000000000000000005,000000000000000000000007,000000000000000000000009,00000000000000000000000B,00000000000000000000000C,00000000000000000000000E,000000000000000000000010,FFFFFFFFFFFFFFFFFFFFFF01,); sourceTree = "<group>"; };
+  000000000000000000000012 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (000000000000000000000002,000000000000000000000004,000000000000000000000006,000000000000000000000008,00000000000000000000000A); runOnlyForDeploymentPostprocessing = 0; };
+  000000000000000000000013 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+  000000000000000000000014 = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (00000000000000000000000D,FFFFFFFFFFFFFFFFFFFFFF02); runOnlyForDeploymentPostprocessing = 0; };
+  000000000000000000000015 = { isa = XCBuildConfiguration; buildSettings = { ARCHS = arm64; MACOSX_DEPLOYMENT_TARGET = 27.3; SDKROOT = macosx; SWIFT_VERSION = 6.0; SWIFT_STRICT_CONCURRENCY = complete; CLANG_ENABLE_MODULES = YES; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; name = Debug; };
+  000000000000000000000016 = { isa = XCBuildConfiguration; buildSettings = { ARCHS = arm64; MACOSX_DEPLOYMENT_TARGET = 27.3; SDKROOT = macosx; SWIFT_VERSION = 6.0; SWIFT_STRICT_CONCURRENCY = complete; CLANG_ENABLE_MODULES = YES; SWIFT_OPTIMIZATION_LEVEL = "-O"; }; name = Release; };
+  000000000000000000000017 = { isa = XCConfigurationList; buildConfigurations = (000000000000000000000015,000000000000000000000016); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+  000000000000000000000018 = { isa = XCBuildConfiguration; buildSettings = { PRODUCT_NAME = AirFile; PRODUCT_BUNDLE_IDENTIFIER = com.airfile.sftp; INFOPLIST_FILE = App/Info.plist; CODE_SIGN_IDENTITY = "-"; CODE_SIGN_STYLE = Manual; SWIFT_INCLUDE_PATHS = "$(SRCROOT)/Sources/CAir/include"; LIBRARY_SEARCH_PATHS = "$(SRCROOT)/.deps/lib"; OTHER_LDFLAGS = ("-lssh2", "-lcrypto", "-lz"); SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; name = Debug; };
+  000000000000000000000019 = { isa = XCBuildConfiguration; buildSettings = { PRODUCT_NAME = AirFile; PRODUCT_BUNDLE_IDENTIFIER = com.airfile.sftp; INFOPLIST_FILE = App/Info.plist; CODE_SIGN_IDENTITY = "-"; CODE_SIGN_STYLE = Manual; SWIFT_INCLUDE_PATHS = "$(SRCROOT)/Sources/CAir/include"; LIBRARY_SEARCH_PATHS = "$(SRCROOT)/.deps/lib"; OTHER_LDFLAGS = ("-lssh2", "-lcrypto", "-lz"); SWIFT_OPTIMIZATION_LEVEL = "-O"; }; name = Release; };
+  00000000000000000000001A = { isa = XCConfigurationList; buildConfigurations = (000000000000000000000018,000000000000000000000019); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+  00000000000000000000001B = { isa = PBXNativeTarget; buildConfigurationList = 00000000000000000000001A; buildPhases = (000000000000000000000012,000000000000000000000013,000000000000000000000014); buildRules = (); dependencies = (); name = AirFile; productName = AirFile; productReference = 00000000000000000000000F; productType = "com.apple.product-type.application"; };
+  00000000000000000000001C = { isa = PBXProject; buildConfigurationList = 000000000000000000000017; compatibilityVersion = "Xcode 15.0"; developmentRegion = ru; knownRegions = (ru, Base); mainGroup = 000000000000000000000011; productRefGroup = 000000000000000000000010; projectDirPath = ""; projectRoot = ""; targets = (00000000000000000000001B); };
+ };
+ rootObject = 00000000000000000000001C;
+}

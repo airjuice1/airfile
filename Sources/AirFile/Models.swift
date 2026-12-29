@@ -120,8 +120,9 @@ import OSLog
         loading = false
         input = path
     }
-    @discardableResult func navigate(_ destination: String, record: Bool = true) async -> Bool {
-        guard let provider, !destination.isEmpty, !destination.contains("\0") else { return false }
+    @discardableResult func navigate(_ requested: String, record: Bool = true) async -> Bool {
+        guard let provider, !requested.isEmpty, !requested.contains("\0") else { return false }
+        let destination = provider is FTPService ? FTPService.normalizedPath(requested) : requested
         generation += 1
         let request = generation
         loading = true
@@ -340,7 +341,7 @@ import OSLog
 
     func canForgetHostKey(_ profile: Profile) -> Bool {
         _ = hostKeyRevision
-        guard !connecting, !profile.host.isEmpty, let port = UInt16(profile.port), port > 0 else { return false }
+        guard profile.ftp != true, !connecting, !profile.host.isEmpty, let port = UInt16(profile.port), port > 0 else { return false }
         let endpoint = hostKeyEndpoint(profile)
         return connected.map(hostKeyEndpoint) != endpoint
             && UserDefaults.standard.string(forKey: endpoint) != nil
@@ -362,6 +363,12 @@ import OSLog
     private func open(_ profile: Profile, token: UUID, allowNewHost: Bool,
                       reviewChangedKey: Bool) async throws -> RemoteFileService {
         let timeout = max(1, min(120, UserDefaults.standard.object(forKey: "timeout") as? Int ?? 20))
+        if profile.ftp == true {
+            let ftp = try FTPService(profile, try await secrets(profile), timeout)
+            try await ftp.verifyConnection()
+            try checkAttempt(token)
+            return ftp
+        }
         let session = try await SSHSession.connect(profile, timeout: timeout)
         try checkAttempt(token)
         let endpoint = hostKeyEndpoint(profile)
@@ -394,7 +401,7 @@ import OSLog
         try checkAttempt(token)
         try await session.authenticate(profile.user, secret)
         try checkAttempt(token)
-        return RemoteFileService(session: session)
+        return SFTPService(ssh: session)
     }
 
     private func checkAttempt(_ token: UUID) throws {
@@ -420,7 +427,7 @@ import OSLog
 
     private func connectionLost() {
         guard let profile = connected else { return }
-        log.notice("SFTP connection interrupted")
+        log.notice("Remote connection interrupted")
         attempt = UUID()
         monitor?.cancel()
         monitor = nil
@@ -458,7 +465,7 @@ import OSLog
                 watch(provider, token: token)
                 transfers.registerCleanupConnection(provider, server: TransferServer(profile: profile, remote: provider))
                 transfers.resumeAfterConnection()
-                log.info("SFTP connection restored")
+                log.info("Remote connection restored")
                 await remote.navigate(remote.path, record: false)
                 return
             } catch is CancellationError {
@@ -491,6 +498,9 @@ import OSLog
         let timeout = max(1, min(120, UserDefaults.standard.object(forKey: "timeout") as? Int ?? 20))
         let vault = keychain
         let openRemote: @Sendable () async throws -> RemoteFileService = {
+            if profile.ftp == true {
+                return try FTPService(profile, try await vault.run { try KeychainService.read(profile.id) }, timeout)
+            }
             let session = try await SSHSession.connect(profile, timeout: timeout)
             guard session.fingerprint == UserDefaults.standard.string(forKey: endpoint) else {
                 throw AirError("Ключ сервера изменился. Передача заблокирована.")
@@ -498,7 +508,7 @@ import OSLog
             let secret = try await vault.run { try KeychainService.read(profile.id) }
             try Task.checkCancellation()
             try await session.authenticate(profile.user, secret)
-            return RemoteFileService(session: session)
+            return SFTPService(ssh: session)
         }
         transfers.enqueue(source.selection.map {
             Transfer(name: $0.name, source: a, destination: b,

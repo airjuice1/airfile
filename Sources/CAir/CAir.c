@@ -1,4 +1,5 @@
 #include "CAir.h"
+#include <curl/curl.h>
 #include "../../.deps/include/libssh2.h"
 #include "../../.deps/include/libssh2_sftp.h"
 #include <sys/socket.h>
@@ -307,4 +308,86 @@ int air_remove_tree(const char *path) {
     }
     free(copy);
     return rc;
+}
+
+
+static size_t ftp_write(char *bytes, size_t size, size_t count, void *context) {
+    int fd = *(int *)context;
+    size_t total = size * count;
+    size_t sent = 0;
+    while (sent < total) {
+        ssize_t n = write(fd, bytes + sent, total - sent);
+        if (n <= 0) return 0;
+        sent += (size_t)n;
+    }
+    return total;
+}
+
+static size_t ftp_read(char *bytes, size_t size, size_t count, void *context) {
+    ssize_t n = read(*(int *)context, bytes, size * count);
+    return n < 0 ? CURL_READFUNC_ABORT : (size_t)n;
+}
+
+struct ftp_reply {
+    char *buffer;
+    size_t capacity;
+};
+
+static size_t ftp_header(char *bytes, size_t size, size_t count, void *context) {
+    struct ftp_reply *reply = context;
+    size_t length = size * count;
+    if (length >= 4 && (bytes[0] == '4' || bytes[0] == '5') &&
+        bytes[1] >= '0' && bytes[1] <= '9' && bytes[2] >= '0' && bytes[2] <= '9' &&
+        bytes[3] == ' ' && reply->capacity > 0) {
+        size_t copy = length < reply->capacity ? length : reply->capacity - 1;
+        memcpy(reply->buffer, bytes, copy);
+        reply->buffer[copy] = 0;
+    }
+    return length;
+}
+
+int air_ftp(const char *url, const char *user, const char *password, int timeout,
+            int fd, int upload, const char *first, const char *second, int listing, char *reply, size_t capacity) {
+    CURL *curl = curl_easy_init();
+    if (!curl) return CURLE_FAILED_INIT;
+    struct ftp_reply response = {reply, capacity};
+    curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, ftp_header);
+    curl_easy_setopt(curl, CURLOPT_HEADERDATA, &response);
+    curl_easy_setopt(curl, CURLOPT_URL, url);
+    curl_easy_setopt(curl, CURLOPT_USERNAME, user);
+    curl_easy_setopt(curl, CURLOPT_PASSWORD, password);
+    curl_easy_setopt(curl, CURLOPT_PROXY, "");
+    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, (long)timeout);
+    curl_easy_setopt(curl, CURLOPT_FTP_RESPONSE_TIMEOUT, (long)timeout);
+    curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1L);
+    curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, (long)timeout);
+    curl_easy_setopt(curl, CURLOPT_FTP_SKIP_PASV_IP, 1L);
+    curl_easy_setopt(curl, CURLOPT_PATH_AS_IS, 1L);
+    struct curl_slist *commands = NULL;
+    CURLcode result = CURLE_OUT_OF_MEMORY;
+    if (first) {
+        commands = curl_slist_append(NULL, first);
+        if (!commands) goto cleanup;
+        if (second) {
+            struct curl_slist *pair = curl_slist_append(commands, second);
+            if (!pair) goto cleanup;
+            commands = pair;
+        }
+        curl_easy_setopt(curl, CURLOPT_QUOTE, commands);
+        curl_easy_setopt(curl, CURLOPT_NOBODY, 1L);
+    } else if (upload) {
+        curl_easy_setopt(curl, CURLOPT_UPLOAD, 1L);
+        curl_easy_setopt(curl, CURLOPT_READFUNCTION, ftp_read);
+        curl_easy_setopt(curl, CURLOPT_READDATA, &fd);
+    } else {
+        if (listing) curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "MLSD");
+        curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, ftp_write);
+        curl_easy_setopt(curl, CURLOPT_WRITEDATA, &fd);
+    }
+    result = curl_easy_perform(curl);
+cleanup:
+    curl_easy_cleanup(curl);
+    curl_slist_free_all(commands);
+    return result;
 }

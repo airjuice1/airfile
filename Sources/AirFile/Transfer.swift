@@ -413,7 +413,11 @@ struct Transfer {
             return
         }
         let parent = (to as NSString).deletingLastPathComponent
-        let path = child(parent.isEmpty ? "." : parent, ".airfile-\(UUID().uuidString).partial")
+        // FTP servers may reject hidden files or require the destination extension.
+        let temporaryName = job.destination is FTPService
+            ? FTPService.temporaryName(for: to)
+            : ".airfile-\(UUID().uuidString).partial"
+        let path = child(parent.isEmpty ? "." : parent, temporaryName)
         let local = job.destination as? LocalFileService
         let temporary = TemporaryFile(path: path, kind: item.link ? .link : .regular,
                                       server: local == nil ? job.server : nil, local: local)

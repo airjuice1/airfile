@@ -24,3 +24,6 @@ long air_io(AirSSH *, void *, void *, size_t, int);
 int air_remove_tree(const char *);
 int air_readlink(AirSSH *, const char *, char *, unsigned);
 int air_symlink(AirSSH *, const char *, const char *, unsigned);
+
+int air_ftp(const char *url, const char *user, const char *password, int timeout,
+            int fd, int upload, const char *first, const char *second, int listing, char *reply, size_t capacity);

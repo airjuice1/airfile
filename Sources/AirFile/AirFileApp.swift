@@ -59,7 +59,7 @@ struct PreferencesView: View {
     @AppStorage("hidden") private var hidden = false
     var body: some View {
         Form {
-            Stepper("Таймаут SSH: \(timeout) с", value: $timeout, in: 1...120)
+            Stepper("Таймаут сети: \(timeout) с", value: $timeout, in: 1...120)
             Stepper("Параллельные операции: \(parallelism)", value: $parallelism, in: 1...8)
             Toggle("Показывать скрытые файлы", isOn: $hidden)
             Toggle("Уведомления о передачах", isOn: $notifications)
@@ -99,7 +99,7 @@ struct BrowserView: View {
                      ? (model.connecting ? "Восстановление соединения…" : "Соединение прервано")
                      : (model.connecting ? "Подключение…" : model.connected.map { "\($0.user)@\($0.host)" } ?? "Сервер не подключён"))
                 Spacer()
-                if let error = model.error ?? model.panel.error {
+                if let error = model.error ?? model.remote.error ?? model.panel.error {
                     Text(error).foregroundStyle(.red).textSelection(.enabled).lineLimit(2)
                 } else {
                     Text("\(model.panel.filtered.count) объектов · \(model.panel.selected.count) выбрано")
@@ -165,7 +165,7 @@ struct BrowserView: View {
                                     Text(Duration.seconds(seconds).formatted(.time(pattern: .hourMinuteSecond)))
                                 }
                             }
-                            Text(row.state).lineLimit(1).help(row.state)
+                            Text(row.state).lineLimit(1).help(row.state).textSelection(.enabled)
                             if !row.finished {
                                 Button("Отменить") { model.transfers.cancel(row.id) }
                             } else if row.retryable {
@@ -415,7 +415,13 @@ struct FileTable: NSViewRepresentable {
             }
             return cell
         }
-        @objc func open() { parent.action("open") }
+        @objc func open() {
+            guard let row = table?.clickedRow, items.indices.contains(row) else { return }
+            let item = items[row]
+            guard item.directory || item.link else { return }
+            parent.vm.selected = [item.name]
+            parent.action("open")
+        }
         func menuNeedsUpdate(_ menu: NSMenu) {
             menu.removeAllItems()
             guard let table else { return }
@@ -478,15 +484,29 @@ struct ProfilesView: View {
                 }.frame(width: 185)
                 Form {
                     TextField("Название", text: $draft.name)
+                    Picker("Протокол", selection: Binding(
+                        get: { draft.ftp == true },
+                        set: { ftp in
+                            if draft.port == (ftp ? "22" : "21") { draft.port = ftp ? "21" : "22" }
+                            draft.ftp = ftp
+                        }
+                    )) {
+                        Text("SFTP").tag(false)
+                        Text("FTP").tag(true)
+                    }.pickerStyle(.segmented)
                     TextField("Хост", text: $draft.host)
                     TextField("Порт", text: $draft.port)
                     TextField("Пользователь", text: $draft.user)
                     SecureField("Пароль", text: $secret.password)
-                    HStack {
-                        Button(secret.key.isEmpty ? "Выбрать SSH-ключ…" : "Заменить SSH-ключ…") { importing = true }
-                        if !secret.key.isEmpty { Button("Убрать ключ") { secret.key = ""; secret.phrase = "" } }
+                    if draft.ftp == true {
+                        Text("FTP передаёт пароль и файлы без шифрования.").foregroundStyle(.orange)
+                    } else {
+                        HStack {
+                            Button(secret.key.isEmpty ? "Выбрать SSH-ключ…" : "Заменить SSH-ключ…") { importing = true }
+                            if !secret.key.isEmpty { Button("Убрать ключ") { secret.key = ""; secret.phrase = "" } }
+                        }
+                        if !secret.key.isEmpty { SecureField("Парольная фраза", text: $secret.phrase) }
                     }
-                    if !secret.key.isEmpty { SecureField("Парольная фраза", text: $secret.phrase) }
                     TextField("Локальная папка", text: $draft.local)
                     TextField("Удалённая папка", text: $draft.remote)
                 }
@@ -508,7 +528,7 @@ struct ProfilesView: View {
             }
         }
         .padding(20)
-        .frame(width: 660, height: 360)
+        .frame(width: 660, height: 400)
         .onChange(of: selected) { _, id in
             guard let profile = model.profiles.first(where: { $0.id == id }) else { return }
             error = nil

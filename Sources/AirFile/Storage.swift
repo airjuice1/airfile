@@ -17,6 +17,7 @@ struct Profile: Codable, Identifiable, Sendable {
     var id = UUID()
     var name = ""
     var host = ""
+    var ftp: Bool? // Profiles saved before FTP support default to SFTP.
     var port = "22"
     var user = ""
     var local = NSHomeDirectory()
@@ -205,7 +206,16 @@ private final class LocalStream: @unchecked Sendable, FileStream {
     func close() async throws { try await worker.run { try self.handle.close() } }
 }
 
-final class SSHSession: @unchecked Sendable {
+protocol RemoteSession: AnyObject, Sendable {
+    var fingerprint: String { get }
+    func verifyConnection() async throws
+}
+
+protocol RemoteFileService: FileSystemProvider {
+    var session: any RemoteSession { get }
+}
+
+final class SSHSession: RemoteSession, @unchecked Sendable {
     // The immutable pointer is exclusively operated on by worker after initialization.
     let worker = Worker("airfile.ssh")
     let pointer: OpaquePointer
@@ -256,21 +266,22 @@ final class SSHSession: @unchecked Sendable {
     deinit { air_close(pointer) }
 }
 
-struct RemoteFileService: FileSystemProvider {
-    let session: SSHSession
+struct SFTPService: RemoteFileService {
+    let ssh: SSHSession
+    var session: any RemoteSession { ssh }
     private func item(_ name: String, _ attributes: AirStat) -> FileItem {
         FileItem(name: name, size: attributes.size, mode: attributes.mode,
                  modified: Date(timeIntervalSince1970: Double(attributes.modified)))
     }
     func list(_ path: String) async throws -> [FileItem] {
-        try await session.worker.run {
-            guard let handle = air_open(session.pointer, path, 0) else { try session.openingError(path) }
-            defer { _ = air_end(session.pointer, handle) }
+        try await ssh.worker.run {
+            guard let handle = air_open(ssh.pointer, path, 0) else { try ssh.openingError(path) }
+            defer { _ = air_end(ssh.pointer, handle) }
             var result: [FileItem] = []
             var buffer = [CChar](repeating: 0, count: 65536)
             var attributes = AirStat()
             while true {
-                let count = air_next(session.pointer, handle, &buffer, buffer.count, &attributes)
+                let count = air_next(ssh.pointer, handle, &buffer, buffer.count, &attributes)
                 if count == 0 { return result }
                 if count < 0 { try SSHSession.check(count) }
                 guard let name = String(bytes: buffer.prefix(Int(count)).map({ UInt8(bitPattern: $0) }), encoding: .utf8),
@@ -282,9 +293,9 @@ struct RemoteFileService: FileSystemProvider {
         }
     }
     func stat(_ path: String) async throws -> FileItem? {
-        try await session.worker.run {
+        try await ssh.worker.run {
             var attributes = AirStat()
-            let code = air_stat(session.pointer, path, &attributes)
+            let code = air_stat(ssh.pointer, path, &attributes)
             if code == 1 { return nil }
             try SSHSession.check(code)
             return item((path as NSString).lastPathComponent, attributes)
@@ -295,7 +306,7 @@ struct RemoteFileService: FileSystemProvider {
             try await open(path, writing: true).close()
             return
         }
-        try await session.worker.run {
+        try await ssh.worker.run {
             let operation: (Int32, String, UInt)
             switch action {
             case .mkdir: operation = (0, "", 0)
@@ -306,35 +317,35 @@ struct RemoteFileService: FileSystemProvider {
             case let .modified(date): operation = (5, "", UInt(max(0, date.timeIntervalSince1970)))
             default: throw AirError("Операция недоступна на сервере")
             }
-            try SSHSession.check(air_op(session.pointer, operation.0, path, operation.1, operation.2))
+            try SSHSession.check(air_op(ssh.pointer, operation.0, path, operation.1, operation.2))
         }
     }
     func linkTarget(_ path: String) async throws -> Data {
-        try await session.worker.run {
+        try await ssh.worker.run {
             var bytes = [CChar](repeating: 0, count: 65536)
             let capacity = UInt32(bytes.count)
-            let count = air_readlink(session.pointer, path, &bytes, capacity)
+            let count = air_readlink(ssh.pointer, path, &bytes, capacity)
             if count < 0 { try SSHSession.check(count) }
             guard count > 0, count < capacity else { throw AirError("Недопустимая цель ссылки") }
             return Data(bytes: bytes, count: Int(count))
         }
     }
     func createLink(_ path: String, target: Data) async throws {
-        try await session.worker.run {
+        try await ssh.worker.run {
             guard !target.isEmpty, !target.contains(0), let length = UInt32(exactly: target.count) else {
                 throw AirError("Недопустимая цель ссылки")
             }
             try target.withUnsafeBytes {
-                try SSHSession.check(air_symlink(session.pointer, path, $0.bindMemory(to: CChar.self).baseAddress, length))
+                try SSHSession.check(air_symlink(ssh.pointer, path, $0.bindMemory(to: CChar.self).baseAddress, length))
             }
         }
     }
     func open(_ path: String, writing: Bool) async throws -> any FileStream {
-        try await session.worker.run {
-            guard let handle = air_open(session.pointer, path, writing ? 2 : 1) else {
-                try session.openingError(path)
+        try await ssh.worker.run {
+            guard let handle = air_open(ssh.pointer, path, writing ? 2 : 1) else {
+                try ssh.openingError(path)
             }
-            return RemoteStream(session: session, handle: handle)
+            return RemoteStream(session: ssh, handle: handle)
         }
     }
 }
@@ -378,5 +389,313 @@ private final class RemoteStream: @unchecked Sendable, FileStream {
             self.handle = nil
             try SSHSession.check(air_end(self.session.pointer, handle))
         }
+    }
+}
+
+final class FTPService: RemoteFileService, RemoteSession {
+    var session: any RemoteSession { self }
+    let fingerprint = "FTP"
+    private let root: String
+    private let user: String
+    private let password: String
+    private let timeout: Int32
+    private let worker = Worker("airfile.ftp.commands")
+
+    init(_ profile: Profile, _ secret: Secrets, _ timeout: Int) throws {
+        guard let port = UInt16(profile.port), port > 0, !profile.user.isEmpty,
+              !profile.host.isEmpty, !profile.host.contains(where: { "/?#@%".contains($0) }),
+              ![profile.host, profile.user, secret.password].contains(where: {
+                  $0.utf8.contains { [0, 10, 13].contains($0) }
+              }) else { throw AirError("Проверьте параметры FTP") }
+        let host = profile.host.contains(":") && !profile.host.hasPrefix("[") ? "[\(profile.host)]" : profile.host
+        root = "ftp://\(host):\(port)/"
+        user = profile.user
+        password = secret.password
+        self.timeout = Int32(timeout)
+    }
+
+    // A fresh FTP connection starts in the login directory. Avoid sending CWD .
+    // and collapse parent navigation before curl splits the path into CWD commands.
+    static func normalizedPath(_ path: String) -> String {
+        let absolute = path.hasPrefix("/")
+        var parts: [Substring] = []
+        for part in path.split(separator: "/") {
+            if part == "." { continue }
+            if part == ".." {
+                if let last = parts.last, last != ".." {
+                    parts.removeLast()
+                    continue
+                }
+                if absolute { continue }
+            }
+            parts.append(part)
+        }
+        if absolute { return "/" + parts.joined(separator: "/") }
+        return parts.isEmpty ? "." : parts.joined(separator: "/")
+    }
+
+    private func url(_ path: String) throws -> String {
+        guard !path.utf8.contains(where: { [0, 10, 13].contains($0) }),
+              let escaped = path.addingPercentEncoding(withAllowedCharacters:
+                CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "/-._~"))) else {
+            throw AirError("Недопустимый путь FTP")
+        }
+        return root + escaped
+    }
+
+    static func temporaryName(for destination: String) -> String {
+        // Xbox FATX limits the entire filename to 42 characters.
+        let token = UUID().uuidString.replacingOccurrences(of: "-", with: "")
+        let name = String(token.prefix(16))
+        let ext = (destination as NSString).pathExtension
+        return ext.isEmpty ? name : name + "." + ext
+    }
+
+    private func request(_ first: String, _ second: String? = nil) async throws {
+        try await worker.run {
+            try self.perform(self.root, first: first, second: second)
+        }
+    }
+
+    private func perform(_ address: String, fd: Int32 = -1, writing: Bool = false,
+                         first: String? = nil, second: String? = nil, mlsd: Bool = false,
+                         path: String? = nil) throws {
+        var reply = [CChar](repeating: 0, count: 512)
+        let code = air_ftp(address, user, password, timeout, fd, writing ? 1 : 0,
+                           first, second, mlsd ? 1 : 0, &reply, reply.count)
+        guard code != 0 else { return }
+        let response = String(decoding: reply.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let detail = response.isEmpty ? "" : ": " + response
+        switch code {
+        case 6, 7, 18, 28, 52, 55, 56: throw SSHTransportError("Соединение FTP прервано (\(code))")
+        case 25:
+            let folder = ((path ?? "") as NSString).deletingLastPathComponent
+            let destination = folder.isEmpty ? "." : folder
+            let message = "Сервер отклонил загрузку (FTP 25)" + detail
+            throw AirError(message + "\nПапка FTP: \(destination)\nПроверьте права на запись и свободное место.")
+        case 67: throw AirError("Сервер FTP отклонил вход")
+        default: throw AirError("Ошибка FTP (\(code))" + detail)
+        }
+    }
+
+    func verifyConnection() async throws { try await request("NOOP") }
+
+    private func stream(_ path: String, writing: Bool, mlsd: Bool = false) throws -> FTPStream {
+        let normalized = Self.normalizedPath(path)
+        let target = normalized == "." ? "" : path.hasSuffix("/") ? child(normalized, "") : normalized
+        let address = try url(target)
+        return try FTPStream(writing: writing) { fd in
+            try self.perform(address, fd: fd, writing: writing, mlsd: mlsd, path: normalized)
+        }
+    }
+
+    func open(_ path: String, writing: Bool) async throws -> any FileStream {
+        try stream(path, writing: writing)
+    }
+
+    func list(_ path: String) async throws -> [FileItem] {
+        let directory = path == "." ? "" : child(path, "")
+        do {
+            let entries = try parseMLSD(await listing(directory, mlsd: true))
+            if !entries.isEmpty { return entries }
+        } catch let error as SSHTransportError {
+            throw error
+        } catch is AirError {
+            // Some servers reject MLSD or return a nonstandard listing.
+        }
+        return try parseLIST(await listing(directory, mlsd: false))
+    }
+
+    private func listing(_ directory: String, mlsd: Bool) async throws -> String {
+        let input = try stream(directory, writing: false, mlsd: mlsd)
+        var bytes = Data()
+        while true {
+            let part = try await input.read()
+            if part.isEmpty { break }
+            bytes.append(part)
+        }
+        try await input.close()
+        guard let text = String(data: bytes, encoding: .utf8) else {
+            throw AirError("Ожидаются имена файлов FTP в UTF-8")
+        }
+        return text
+    }
+
+    private func parseMLSD(_ text: String) throws -> [FileItem] {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyyMMddHHmmss"
+        return try text.split(whereSeparator: { $0.isNewline }).compactMap { line in
+            guard let space = line.firstIndex(of: " ") else { throw AirError("Ошибка списка MLSD") }
+            let name = String(line[line.index(after: space)...])
+            guard !name.isEmpty, !name.contains("/") else { throw AirError("Ошибка списка MLSD") }
+            var facts: [String: String] = [:]
+            for fact in line[..<space].split(separator: ";") {
+                let pair = fact.split(separator: "=", maxSplits: 1)
+                if pair.count == 2 { facts[pair[0].lowercased()] = String(pair[1]) }
+            }
+            guard facts["type"] != nil else { throw AirError("Ошибка списка MLSD") }
+            if name == "." || name == ".." { return nil }
+            let type: UInt
+            switch facts["type"]?.lowercased() {
+            case "cdir", "pdir": return nil
+            case "dir": type = 0o040000
+            case "file": type = 0o100000
+            default: type = 0
+            }
+            let mode = UInt(facts["unix.mode"] ?? "", radix: 8) ?? 0
+            let date = formatter.date(from: String((facts["modify"] ?? "").prefix(14)))
+            return FileItem(name: name, size: UInt64(facts["size"] ?? "") ?? 0,
+                            mode: type | (mode & 0o7777), modified: date ?? Date(timeIntervalSince1970: 0))
+        }
+    }
+
+    private func parseLIST(_ text: String) throws -> [FileItem] {
+        let unix = try NSRegularExpression(pattern: #"^([dlbcpso-][rwxstST-]{9})[+@.]?\s+\d+\s+\S+\s+(?:\S+\s+)?(\d+)\s+(\S+\s+\d+\s+[\d:]+)\s+(.+)$"#)
+        let windows = try NSRegularExpression(pattern: #"^(\d{1,2}[-/]\d{1,2}[-/]\d{2,4})\s+(\d{1,2}:\d{2}\s*(?:AM|PM)?)\s+(<DIR>|\d+)\s+(.+)$"#, options: .caseInsensitive)
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        let now = Date()
+        let calendar = Calendar(identifier: .gregorian)
+        return try text.split(whereSeparator: { $0.isNewline }).compactMap { line in
+            let value = String(line)
+            if value.isEmpty || value.hasPrefix("total ") { return nil }
+            let range = NSRange(value.startIndex..., in: value)
+            let match: NSTextCheckingResult
+            let isUnix: Bool
+            if let result = unix.firstMatch(in: value, range: range) {
+                match = result
+                isUnix = true
+            } else if let result = windows.firstMatch(in: value, range: range) {
+                match = result
+                isUnix = false
+            } else {
+                throw AirError("Не удалось разобрать список файлов FTP (LIST)")
+            }
+            func field(_ index: Int) -> String {
+                (value as NSString).substring(with: match.range(at: index))
+            }
+            var name = field(4)
+            var mode: UInt = 0
+            let size: UInt64
+            var date: Date?
+            if isUnix {
+                let permissions = field(1)
+                switch permissions.first {
+                case "d": mode = 0o040000
+                case "-": mode = 0o100000
+                case "l":
+                    mode = 0o120000
+                    if let arrow = name.range(of: " -> ") { name = String(name[..<arrow.lowerBound]) }
+                default: break
+                }
+                for (index, flag) in permissions.dropFirst().enumerated() where "-ST".contains(flag) == false {
+                    mode |= 1 << (8 - index)
+                }
+                size = UInt64(field(2)) ?? 0
+                let stamp = field(3)
+                if stamp.contains(":") {
+                    formatter.dateFormat = "MMM d HH:mm yyyy"
+                    date = formatter.date(from: stamp + " \(calendar.component(.year, from: now))")
+                    if let parsed = date, parsed > now.addingTimeInterval(86400) {
+                        date = calendar.date(byAdding: .year, value: -1, to: parsed)
+                    }
+                } else {
+                    formatter.dateFormat = "MMM d yyyy"
+                    date = formatter.date(from: stamp)
+                }
+            } else {
+                mode = field(3).uppercased() == "<DIR>" ? 0o040000 : 0o100000
+                size = UInt64(field(3)) ?? 0
+                let day = field(1).replacingOccurrences(of: "/", with: "-")
+                let clock = field(2).replacingOccurrences(of: " ", with: "")
+                let year = day.split(separator: "-").last?.count == 4 ? "yyyy" : "yy"
+                formatter.dateFormat = "M-d-" + year + (clock.last?.isLetter == true ? " h:mma" : " H:mm")
+                date = formatter.date(from: day + " " + clock)
+            }
+            guard name != ".", name != "..", !name.isEmpty, !name.contains("/") else { return nil }
+            return FileItem(name: name, size: size, mode: mode, modified: date ?? Date(timeIntervalSince1970: 0))
+        }
+    }
+
+    func stat(_ path: String) async throws -> FileItem? {
+        let parent = (path as NSString).deletingLastPathComponent
+        let name = (path as NSString).lastPathComponent
+        return try await list(parent.isEmpty ? "." : parent).first { $0.name.utf8.elementsEqual(name.utf8) }
+    }
+
+    func command(_ action: FileCommand, _ path: String) async throws {
+        _ = try url(path)
+        switch action {
+        case .mkdir: try await request("MKD " + path)
+        case .rmdir: try await request("RMD " + path)
+        case .unlink: try await request("DELE " + path)
+        case .create:
+            guard try await stat(path) == nil else { throw AirError("Файл уже существует") }
+            try await open(path, writing: true).close()
+        case let .rename(dest, replace):
+            _ = try url(dest)
+            if !replace, try await stat(dest) != nil { throw AirError("Файл уже существует") }
+            try await request("RNFR " + path, "RNTO " + dest)
+        case let .chmod(mode): try await request("SITE CHMOD \(String(mode, radix: 8)) " + path)
+        case let .modified(date):
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.timeZone = TimeZone(secondsFromGMT: 0)
+            formatter.dateFormat = "yyyyMMddHHmmss"
+            try await request("MFMT \(formatter.string(from: date)) " + path)
+        case .trash: throw AirError("Корзина недоступна по FTP")
+        }
+    }
+
+    func linkTarget(_ path: String) async throws -> Data { throw AirError("FTP не поддерживает ссылки") }
+    func createLink(_ path: String, target: Data) async throws { throw AirError("FTP не поддерживает ссылки") }
+}
+
+private final class FTPStream: FileStream {
+    private let worker = Worker("airfile.ftp.stream")
+    private let handle: FileHandle
+    private let transfer: Task<Void, Error>
+    private let writing: Bool
+
+    init(writing: Bool, perform: @escaping @Sendable (Int32) throws -> Void) throws {
+        var sockets = [Int32](repeating: -1, count: 2)
+        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &sockets) == 0 else { throw AirError("Ошибка потока FTP") }
+        // Bound memory use by letting the socket buffer apply backpressure to curl.
+        for fd in sockets {
+            var enabled: Int32 = 1
+            setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &enabled, socklen_t(MemoryLayout<Int32>.size))
+        }
+        self.writing = writing
+        handle = FileHandle(fileDescriptor: sockets[0], closeOnDealloc: true)
+        let fd = sockets[1]
+        let network = Worker("airfile.ftp.network")
+        transfer = Task.detached {
+            try await network.run {
+                defer { Darwin.close(fd) }
+                try perform(fd)
+            }
+        }
+    }
+
+    func read() async throws -> Data {
+        let data = try await worker.run { try self.handle.read(upToCount: 256 * 1024) ?? Data() }
+        if data.isEmpty { try await transfer.value }
+        return data
+    }
+
+    func write(_ data: Data) async throws {
+        do { try await worker.run { try self.handle.write(contentsOf: data) } }
+        catch {
+            try await transfer.value
+            throw error
+        }
+    }
+
+    func close() async throws {
+        try await worker.run { try self.handle.close() }
+        if writing { try await transfer.value }
     }
 }
